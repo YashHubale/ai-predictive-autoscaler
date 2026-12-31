@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: predictive-demo
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: scaler
+  namespace: predictive-demo
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: scaler
+  namespace: predictive-demo
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments/scale"]
+  resourceNames: ["workload"]
+  verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: scaler
+  namespace: predictive-demo
+subjects:
+- kind: ServiceAccount
+  name: scaler
+  namespace: predictive-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: scaler
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workload
+  namespace: predictive-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: workload}
+  template:
+    metadata:
+      labels: {app: workload}
+    spec:
+      containers:
+      - name: workload
+        image: predictive-autoscaler:v1
+        imagePullPolicy: Never
+        command: ["python", "-m", "flask", "--app", "app", "run", "--host=0.0.0.0", "--port=8080"]
+        ports: [{containerPort: 8080}]
+        resources:
+          requests: {cpu: 20m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 256Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scaler
+  namespace: predictive-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: scaler}
+  template:
+    metadata:
+      labels: {app: scaler}
+    spec:
+      serviceAccountName: scaler
+      containers:
+      - name: scaler
+        image: predictive-autoscaler:v1
+        imagePullPolicy: Never
+        ports: [{containerPort: 8080}]
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: 1, memory: 768Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scaler
+  namespace: predictive-demo
+spec:
+  selector: {app: scaler}
+  ports: [{port: 80, targetPort: 8080}]
